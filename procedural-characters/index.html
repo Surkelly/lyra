@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Blobfolk — procedural toon ragdolls</title>
+  <style>
+    :root {
+      --glass: rgba(20, 16, 34, 0.55);
+      --glass-brd: rgba(255, 255, 255, 0.12);
+      --ink: #f4eeff;
+      --accent: #ff9e7d;
+      --accent2: #b48cff;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0a18; }
+    body {
+      font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+    /* ---- brand ---- */
+    #brand {
+      position: fixed; top: 18px; left: 20px; z-index: 5; pointer-events: none;
+      line-height: 1.1;
+    }
+    #brand h1 {
+      margin: 0; font-size: 26px; letter-spacing: -0.5px; font-weight: 800;
+      background: linear-gradient(100deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    #brand p { margin: 2px 0 0; font-size: 12px; opacity: 0.72; max-width: 260px; }
+    #readout { margin-top: 8px; font-size: 11px; opacity: 0.62; }
+    #readout .mood { color: var(--accent); }
+    #readout b { color: var(--ink); font-weight: 700; }
+
+    /* ---- intro overlay ---- */
+    #intro {
+      position: fixed; inset: 0; z-index: 8; display: grid; place-items: center;
+      background: radial-gradient(ellipse at center, rgba(13,10,24,0) 30%, rgba(13,10,24,0.55) 100%);
+      transition: opacity 0.8s ease; pointer-events: none;
+    }
+    #intro.gone { opacity: 0; }
+    #intro div {
+      text-align: center; font-size: 13px; opacity: 0.8; letter-spacing: 0.3px;
+      animation: pulse 2.4s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 0.45; } 50% { opacity: 0.95; } }
+
+    /* ---- control dock ---- */
+    #dock {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 6;
+      display: flex; flex-direction: column; gap: 10px; align-items: center;
+      padding: 12px 14px; border-radius: 20px;
+      background: var(--glass); border: 1px solid var(--glass-brd);
+      backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.4); max-width: min(94vw, 640px);
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+    .kind, .btn {
+      font: inherit; font-size: 12.5px; font-weight: 650; color: var(--ink);
+      padding: 8px 13px; border-radius: 12px; cursor: pointer;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--glass-brd);
+      transition: transform 0.12s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .kind:hover, .btn:hover { transform: translateY(-1px); background: rgba(255,255,255,0.12); }
+    .kind:active, .btn:active { transform: translateY(0) scale(0.97); }
+    .kind.active {
+      background: linear-gradient(120deg, var(--accent), var(--accent2));
+      color: #1a1030; border-color: transparent; box-shadow: 0 4px 16px rgba(180,140,255,0.4);
+    }
+    .btn.primary { background: linear-gradient(120deg, var(--accent), var(--accent2)); color: #1a1030; border-color: transparent; }
+
+    .sliders { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+    .ctl { display: flex; align-items: center; gap: 7px; font-size: 11.5px; opacity: 0.9; }
+    .ctl label { min-width: max-content; }
+    input[type=range] {
+      -webkit-appearance: none; appearance: none; height: 4px; width: 92px; border-radius: 4px;
+      background: rgba(255,255,255,0.18); outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+      background: var(--accent); cursor: pointer; box-shadow: 0 0 0 3px rgba(255,158,125,0.25);
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 15px; height: 15px; border: none; border-radius: 50%; background: var(--accent); cursor: pointer;
+    }
+    .toggles { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: 11.5px; opacity: 0.9; }
+    .sw { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+    .sw input { accent-color: var(--accent2); width: 15px; height: 15px; }
+
+    @media (max-width: 600px) {
+      #brand p { display: none; }
+      .ctl label { font-size: 10.5px; }
+      input[type=range] { width: 74px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="brand">
+    <h1>Blobfolk</h1>
+    <p>Procedural toon ragdolls — primitives fused into one seamless body by a raymarched smooth-SDF shader. Every character generated from a seed.</p>
+    <div id="readout"></div>
+  </div>
+
+  <div id="intro"><div>drag to orbit · pick a body type below · 🎲 for new DNA</div></div>
+
+  <div id="dock">
+    <div class="row">
+      <button class="kind" data-kind="mixed">Mixed</button>
+      <button class="kind" data-kind="biped">2-legged</button>
+      <button class="kind" data-kind="quadruped">4-legged</button>
+      <button class="kind" data-kind="hexapod">6-legged</button>
+      <button class="kind" data-kind="hopper">Hopper</button>
+      <button class="kind" data-kind="flyer">Flyer</button>
+      <button class="btn primary" id="reseed">🎲 New DNA</button>
+      <button class="btn" id="theme">Theme: <span id="themeName">dusk</span></button>
+    </div>
+    <div class="sliders">
+      <div class="ctl"><label>Speed</label><input type="range" id="speed" min="0" max="2.2" step="0.05" value="1" /></div>
+      <div class="ctl"><label>Gooeyness</label><input type="range" id="gooey" min="0.5" max="1.8" step="0.05" value="1" /></div>
+      <div class="ctl"><label>Herd</label><input type="range" id="size" min="1" max="8" step="1" value="5" /><span id="sizeVal">5</span></div>
+    </div>
+    <div class="toggles">
+      <label class="sw"><input type="checkbox" id="bloom" /> Bloom</label>
+      <label class="sw"><input type="checkbox" id="outlineT" /> Ink outline</label>
+      <label class="sw"><input type="checkbox" id="rot" /> Auto-orbit</label>
+    </div>
+  </div>
+
+  <!-- Three.js is vendored locally (vendor/three.module.js) so the demo runs
+       fully offline and behind strict CSPs — no CDN, no build step. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js"
+    }
+  }
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
