@@ -79,6 +79,13 @@ float sdRoundCone(vec3 p, vec3 a, vec3 b, float r1, float r2) {
   vec3 ba = b - a;
   float l2 = dot(ba, ba);
   float rr = r1 - r2;
+  // Degenerate cone: if one end-sphere engulfs the other (|r1-r2| >= length),
+  // the tapered-cone formula would take sqrt of a negative number and return
+  // NaN. On many GPUs that NaN floods the whole field and renders a giant
+  // garbage blob. Fall back to the union of the two end spheres instead.
+  if (rr * rr >= l2) {
+    return min(length(p - a) - r1, length(p - b) - r2);
+  }
   float a2 = l2 - rr * rr;
   float il2 = 1.0 / max(l2, 1e-6);
   vec3 pa = p - a;
@@ -115,11 +122,14 @@ float map(vec3 p) {
 
 vec3 calcNormal(vec3 p) {
   vec2 e = vec2(1.0, -1.0) * uEps;
-  return normalize(
+  vec3 g =
     e.xyy * map(p + e.xyy) +
     e.yyx * map(p + e.yyx) +
     e.yxy * map(p + e.yxy) +
-    e.xxx * map(p + e.xxx));
+    e.xxx * map(p + e.xxx);
+  // Guard against a zero/degenerate gradient normalizing to NaN.
+  float len = length(g);
+  return len > 1e-8 ? g / len : vec3(0.0, 1.0, 0.0);
 }
 
 // Cheap ambient occlusion — deepens the crevices where limbs meet the torso,
@@ -170,6 +180,7 @@ void main() {
   for (int i = 0; i < MAX_STEPS; i++) {
     pos = ro + rd * t;
     float d = map(pos);
+    if (d != d) break;          // NaN guard: never let a bad sample count as a hit
     if (d < dmin) { dmin = d; tAtMin = t; }
     if (d < uEps) { hit = true; break; }
     t += d * 0.9;               // slight under-relaxation keeps the smin field safe
@@ -186,6 +197,7 @@ void main() {
       return;
     }
     discard;
+    return;
   }
 
   vec3 n = calcNormal(pos);
@@ -225,12 +237,13 @@ void main() {
 
   col = min(col, vec3(1.7));
 
-  // Alpha carries the *bloom key*. A Blinn glint covers a whole flat/cylindrical
-  // strip (n·h≈1 there regardless of exponent), so we bloom the body only very
-  // weakly — a broad glint becomes a faint sheen, never a dome. The tiny white
-  // eye sparkles (alpha 1) remain the primary, always-small bloom source.
+  // Alpha carries the *bloom key*, and the body writes ZERO: a Blinn glint can
+  // cover a whole flat/cylindrical strip (n·h≈1 there regardless of exponent),
+  // and blooming that produces the dreaded dome on some GPUs/poses. The body
+  // still shows its glossy glint in its own color; only the tiny white eye
+  // sparkles (alpha 1, always small) actually bloom. This makes bloom dome-proof.
   writeDepth(pos);
-  fragColor = vec4(col, glint * 0.22);
+  fragColor = vec4(col, 0.0);
 }
 `;
 }
